@@ -1,0 +1,332 @@
+---
+title: "Ballpark Factor Calculations"
+format: 
+  html:
+    embed-resources: true
+    code-tools: true
+    toc: true
+editor: source
+execute: 
+  error: true
+  echo: true
+  message: false
+  warning: false
+---
+
+```{r}
+library(tidyverse)
+library(kableExtra)
+library(collegebaseball)
+
+```
+
+bpf function
+
+```{r}
+library(dplyr)
+
+# Computes 100 * (home RPG) / (road RPG)
+bpf_simple <- function(team_id, year, team_name = NULL) {
+  sched <- ncaa_schedule(team_id = team_id, year = year)
+
+# Normalize and drop neutral-site games (location string = neutral; "N/A" = not neutral)
+sched <- sched %>%
+  mutate(neutral_site = as.character(neutral_site),
+         neutral_site = trimws(neutral_site)) %>%
+  mutate(
+    neutral_flag = case_when(
+      is.na(neutral_site)                   ~ FALSE,               # missing => not neutral
+      neutral_site == ""                    ~ FALSE,               # empty => not neutral
+      tolower(neutral_site) %in% c("n/a","na","none") ~ FALSE,     # explicit not-neutral markers
+      TRUE                                  ~ TRUE                 # anything else (a location) => neutral
+    )
+  ) %>%
+  filter(!neutral_flag)
+
+  # Figure out if each row is home for *this* team:
+  # Prefer IDs if present; otherwise fall back to name comparison (require team_name)
+  has_ids <- all(c("home_team_id", "away_team_id") %in% names(sched))
+  if (has_ids) {
+    sched <- sched %>% mutate(is_home = home_team_id == team_id)
+  } else {
+    if (is.null(team_name)) {
+      stop("Pass team_name when schedule lacks home_team_id/away_team_id columns.")
+    }
+    sched <- sched %>% mutate(is_home = home_team == team_name)
+  }
+
+  # Safety: keep only rows where the team actually appears
+  sched <- sched %>% filter(is_home | (!is_home & away_team == if (!has_ids) team_name else away_team))
+
+  # Totals in one pass (NA-safe)
+  totals <- sched %>%
+    summarise(
+      home_games = sum(is_home, na.rm = TRUE),
+      away_games = sum(!is_home, na.rm = TRUE),
+      runs_home  = sum(ifelse(is_home, home_team_score + away_team_score, 0), na.rm = TRUE),
+      runs_away  = sum(ifelse(!is_home, home_team_score + away_team_score, 0), na.rm = TRUE)
+    )
+
+  if (totals$home_games == 0 || totals$away_games == 0) {
+    stop("No non-neutral home or away games found; cannot compute BPF.")
+  }
+
+  bpf <- 100 * (totals$runs_home / totals$home_games) /
+               (totals$runs_away / totals$away_games)
+
+  round(bpf, 1)
+}
+
+```
+
+# 2025
+
+Hand-calculated 2025 data:
+```{r}
+
+big_west_2025_bpf <- data.frame(
+  Team = c(
+    "Cal Poly", "UC Santa Barbara", "UC Irvine", "Hawaii",
+    "UC San Diego", "CSUN", "UC Davis",
+    "Long Beach St.", "CSU Bakersfield", "Cal St. Fullerton", "UC Riverside"
+  ),
+  bpf = c(129.0, 97.3, 97.7, 102.3, 101.5, 118.3, 81.3, 88.5, 113.6, 94.2, 121.2)
+)
+# View the data frame
+big_west_2025_bpf
+
+```
+
+
+
+
+
+
+
+# 2024
+
+```{r}
+team_ids_2024 <- data.frame()
+
+for(i in c("Cal Poly", "UC Santa Barbara", "UC Irvine", 
+                            "Hawaii", "UC San Diego", "CSUN", "UC Davis",
+                            "Long Beach", "CSU Bakersfield",
+                            "Fullerton", "UC Riverside")) {
+  temp <-ncaa_school_id_lookup(team_name = i, season = "2024")
+  team_ids_2024 <- bind_rows(team_ids_2024, temp)
+}
+```
+
+```{r}
+cleaned_team_ids_2024 <- team_ids_2024 |> 
+  filter(team_name %in% c("Cal Poly", "UC Santa Barbara", "UC Irvine", 
+                            "Hawaii", "UC San Diego", "CSUN", "UC Davis",
+                            "Long Beach St.", "CSU Bakersfield",
+                            "Cal St. Fullerton", "UC Riverside")) |> 
+  select(`team_name`, `year`, `team_id`)
+```
+
+
+```{r}
+
+bpf_vec <- c()
+
+for(i in cleaned_team_ids_2024$team_id){
+  bpf_val <- bpf_simple(team_id = i, year = 2024)
+  bpf_vec <- c(bpf_vec, bpf_val)
+}
+
+```
+
+```{r}
+
+big_west_2024_bpf <- cleaned_team_ids_2024 |> 
+  mutate(bpf = bpf_vec)
+
+big_west_2024_bpf
+```
+
+# 2023
+
+```{r}
+team_ids_2023 <- data.frame()
+
+for(i in c("Cal Poly", "UC Santa Barbara", "UC Irvine", 
+                            "Hawaii", "UC San Diego", "CSUN", "UC Davis",
+                            "Long Beach", "CSU Bakersfield",
+                            "Fullerton", "UC Riverside")) {
+  temp <-ncaa_school_id_lookup(team_name = i, season = "2023")
+  team_ids_2023 <- bind_rows(team_ids_2023, temp)
+}
+```
+
+```{r}
+cleaned_team_ids_2023 <- team_ids_2023 |> 
+  filter(team_name %in% c("Cal Poly", "UC Santa Barbara", "UC Irvine", 
+                            "Hawaii", "UC San Diego", "CSUN", "UC Davis",
+                            "Long Beach St.", "CSU Bakersfield",
+                            "Cal St. Fullerton", "UC Riverside")) |> 
+  select(`team_name`, `year`, `team_id`)
+```
+
+```{r}
+bpf_vec <- c()
+
+for(i in cleaned_team_ids_2023$team_id){
+  bpf_val <- bpf_simple(team_id = i, year = 2023)
+  bpf_vec <- c(bpf_vec, bpf_val)
+}
+
+```
+
+```{r}
+
+big_west_2023_bpf <- cleaned_team_ids_2023 |> 
+  mutate(bpf = bpf_vec)
+
+big_west_2023_bpf
+```
+
+# 2022
+
+```{r}
+team_ids_2022 <- data.frame()
+
+for(i in c("Cal Poly", "UC Santa Barbara", "UC Irvine", 
+                            "Hawaii", "UC San Diego", "CSUN", "UC Davis",
+                            "Long Beach", "CSU Bakersfield",
+                            "Fullerton", "UC Riverside")) {
+  temp <-ncaa_school_id_lookup(team_name = i, season = "2022")
+  team_ids_2022 <- bind_rows(team_ids_2022, temp)
+}
+```
+
+```{r}
+cleaned_team_ids_2022 <- team_ids_2022 |> 
+  filter(team_name %in% c("Cal Poly", "UC Santa Barbara", "UC Irvine", 
+                            "Hawaii", "UC San Diego", "CSUN", "UC Davis",
+                            "Long Beach St.", "CSU Bakersfield",
+                            "Cal St. Fullerton", "UC Riverside")) |> 
+  select(`team_name`, `year`, `team_id`)
+```
+
+```{r}
+bpf_vec <- c()
+
+for(i in cleaned_team_ids_2022$team_id){
+  bpf_val <- bpf_simple(team_id = i, year = 2022)
+  bpf_vec <- c(bpf_vec, bpf_val)
+}
+
+```
+
+```{r}
+
+big_west_2022_bpf <- cleaned_team_ids_2022 |> 
+  mutate(bpf = bpf_vec)
+
+big_west_2022_bpf
+```
+
+# 2021
+
+```{r}
+team_ids_2021 <- data.frame()
+
+for(i in c("Cal Poly", "UC Santa Barbara", "UC Irvine", 
+                            "Hawaii", "UC San Diego", "CSUN", "UC Davis",
+                            "Long Beach", "CSU Bakersfield",
+                            "Fullerton", "UC Riverside")) {
+  temp <-ncaa_school_id_lookup(team_name = i, season = "2021")
+  team_ids_2021 <- bind_rows(team_ids_2021, temp)
+}
+```
+
+```{r}
+cleaned_team_ids_2021 <- team_ids_2021 |> 
+  filter(team_name %in% c("Cal Poly", "UC Santa Barbara", "UC Irvine", 
+                            "Hawaii", "UC San Diego", "CSUN", "UC Davis",
+                            "Long Beach St.", "CSU Bakersfield",
+                            "Cal St. Fullerton", "UC Riverside")) |> 
+  select(`team_name`, `year`, `team_id`)
+```
+
+```{r}
+bpf_vec <- c()
+
+for(i in cleaned_team_ids_2021$team_id){
+  bpf_val <- bpf_simple(team_id = i, year = 2021)
+  bpf_vec <- c(bpf_vec, bpf_val)
+}
+
+```
+
+```{r}
+
+big_west_2021_bpf <- cleaned_team_ids_2021 |> 
+  mutate(bpf = bpf_vec)
+
+big_west_2021_bpf
+```
+
+
+# Full Dataset of all years and bpfs
+
+```{r}
+big_west_bpf_all <- big_west_2025_bpf |> 
+  mutate(bpf_2021 = big_west_2021_bpf$bpf,
+         bpf_2022 = big_west_2022_bpf$bpf,
+         bpf_2023 = big_west_2023_bpf$bpf,
+         bpf_2024 = big_west_2024_bpf$bpf,
+         bpf_2025 = big_west_2025_bpf$bpf) |>
+  select(!bpf) 
+
+big_west_bpf_all <- big_west_bpf_all |>
+ rowwise() |> 
+  mutate(bpf_avg = mean(c_across(bpf_2021:bpf_2025), na.rm = TRUE)) |> 
+  ungroup()
+
+big_west_bpf_all
+```
+
+# OPS Part
+
+
+```{r}
+big_west_2024 = data.frame()
+
+for(i in cleaned_team_ids_2024$team_id){
+ 
+  temp <- ncaa_stats(team_id = i, year = 2024)
+  big_west_2024 <- bind_rows(big_west_2024, temp)
+  
+}
+
+```
+
+```{r}
+big_west_2024_stats <- big_west_2024 |> 
+  filter(AB != "0") |> 
+  mutate(OBP = as.numeric(OBPct),
+         SLG = as.numeric(SlgPct),
+         OPS = OBP + SLG) |> 
+  select(`year`, `team_name`, `player_name`, `Pos`, `AB`, `OBP`, `SLG`, `OPS`, `player_id`)
+
+big_west_2024_stats
+```
+
+
+```{r}
+ncaa_schedule(team_id = 574023, year = 2024)
+```
+```{r}
+ncaa_pbp(4526271)
+```
+
+
+```{r}
+
+```
+
+
+
